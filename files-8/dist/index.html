@@ -1,0 +1,1145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VigilAI — Threat Detection</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Barlow+Condensed:wght@400;500;600;700&family=Barlow:wght@400;500&display=swap');
+
+  :root {
+    --bg:        #080c10;
+    --surface:   #0d1420;
+    --surface2:  #111b2a;
+    --border:    #1e3050;
+    --accent:    #00c8ff;
+    --accent2:   #0090cc;
+    --text:      #c8ddf0;
+    --text2:     #6a8aaa;
+    --ok:        #00e599;
+    --watch:     #ffb300;
+    --alert:     #ff3c3c;
+    --throw-col: #ff7700;
+    --attack-col:#ff1144;
+    --weapon-col:#ff0033;
+    --erratic-col:#ff5599;
+    --stare-col: #b366ff;
+    --mono:      'Share Tech Mono', monospace;
+    --cond:      'Barlow Condensed', sans-serif;
+    --body:      'Barlow', sans-serif;
+    --scan-line-h: 2px;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--body);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent calc(var(--scan-line-h) * 2 - 1px),
+      rgba(0,0,0,.18) calc(var(--scan-line-h) * 2)
+    );
+    pointer-events: none;
+    z-index: 9999;
+  }
+
+  /* ── HEADER ── */
+  header {
+    display: flex; align-items: center; gap: 16px;
+    padding: 12px 24px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    position: sticky; top: 0; z-index: 100;
+  }
+
+  .logo {
+    font-family: var(--cond);
+    font-size: 26px; font-weight: 700;
+    letter-spacing: 3px;
+    color: var(--accent);
+    text-shadow: 0 0 12px rgba(0,200,255,.4);
+  }
+
+  .logo span { color: var(--text2); font-weight: 400; letter-spacing: 1px; font-size: 13px; display: block; margin-top: -4px; }
+
+  .status-pill {
+    margin-left: auto;
+    display: flex; align-items: center; gap: 7px;
+    font-family: var(--mono); font-size: 11px;
+    color: var(--text2);
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    padding: 5px 12px; border-radius: 3px;
+  }
+
+  .status-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--text2); transition: background .3s;
+  }
+
+  .status-dot.live   { background: var(--ok);        box-shadow: 0 0 6px var(--ok);        animation: pulse 1.4s ease-in-out infinite; }
+  .status-dot.warn   { background: var(--watch);     box-shadow: 0 0 6px var(--watch); }
+  .status-dot.danger { background: var(--alert);     box-shadow: 0 0 6px var(--alert); }
+  .status-dot.attack { background: var(--attack-col);box-shadow: 0 0 8px var(--attack-col); animation: pulse .5s ease-in-out infinite; }
+
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.45} }
+
+  .conn-bar {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 24px;
+    background: var(--surface2);
+    border-bottom: 1px solid var(--border);
+    font-family: var(--mono); font-size: 11px;
+  }
+
+  .conn-bar label { color: var(--text2); white-space: nowrap; }
+
+  .conn-bar input {
+    flex: 1; max-width: 340px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: var(--mono); font-size: 11px;
+    padding: 5px 10px; border-radius: 3px; outline: none;
+  }
+
+  .conn-bar input:focus { border-color: var(--accent); }
+
+  .btn {
+    font-family: var(--cond); font-size: 13px; font-weight: 600;
+    letter-spacing: 1px; padding: 6px 18px;
+    border: 1px solid; cursor: pointer; border-radius: 3px;
+    transition: all .15s; background: transparent;
+  }
+
+  .btn-primary { border-color: var(--accent);  color: var(--accent); }
+  .btn-primary:hover { background: var(--accent); color: var(--bg); }
+  .btn-danger  { border-color: var(--alert);   color: var(--alert); }
+  .btn-danger:hover  { background: var(--alert); color: #fff; }
+  .btn-ok      { border-color: var(--ok);      color: var(--ok); }
+  .btn-ok:hover      { background: var(--ok); color: var(--bg); }
+  .btn:disabled { opacity: .35; cursor: not-allowed; }
+
+  /* ── MAIN GRID ── */
+  .main {
+    display: grid;
+    grid-template-columns: 1fr 390px;
+    gap: 16px; padding: 16px 24px;
+    height: calc(100vh - 120px);
+    min-height: 600px;
+  }
+
+  /* ── CAMERA PANEL ── */
+  .cam-panel { display: flex; flex-direction: column; gap: 12px; }
+
+  .cam-viewport {
+    position: relative; background: #000;
+    border: 1px solid var(--border);
+    border-radius: 4px; overflow: hidden;
+    flex: 1; display: flex; align-items: center; justify-content: center;
+  }
+
+  .cam-viewport video,
+  .cam-viewport canvas {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    object-fit: contain;
+  }
+
+  #overlay-canvas { z-index: 5; }
+
+  .cam-hud {
+    position: absolute; top: 10px; left: 10px;
+    z-index: 10; display: flex; flex-direction: column; gap: 5px;
+  }
+
+  .hud-chip {
+    font-family: var(--mono); font-size: 10px;
+    background: rgba(8,12,16,.82);
+    border: 1px solid var(--border);
+    padding: 3px 8px; border-radius: 2px; color: var(--text2);
+  }
+
+  .hud-chip span { color: var(--accent); }
+
+  .cam-placeholder {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 14px; color: var(--text2);
+    font-family: var(--cond); font-size: 18px; letter-spacing: 2px;
+  }
+
+  .cam-placeholder svg { opacity: .3; }
+
+  .cam-controls { display: flex; gap: 10px; flex-wrap: wrap; }
+
+  .fps-display {
+    margin-left: auto;
+    font-family: var(--mono); font-size: 11px; color: var(--text2);
+    display: flex; align-items: center; gap: 6px;
+  }
+
+  /* ── RIGHT PANEL ── */
+  .side-panel { display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+
+  .panel-section {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px; overflow: hidden;
+  }
+
+  .panel-title {
+    font-family: var(--cond); font-size: 12px; font-weight: 600;
+    letter-spacing: 2px; color: var(--text2);
+    padding: 8px 12px; border-bottom: 1px solid var(--border);
+    background: var(--surface2); text-transform: uppercase;
+  }
+
+  /* ── STATS ── */
+  .stats-grid {
+    display: grid; grid-template-columns: 1fr 1fr 1fr;
+    gap: 1px; background: var(--border);
+  }
+
+  .stat-cell {
+    background: var(--surface);
+    padding: 10px 6px; text-align: center;
+  }
+
+  .stat-val {
+    font-family: var(--cond); font-size: 26px; font-weight: 700;
+    line-height: 1; transition: color .3s;
+  }
+
+  .stat-label {
+    font-family: var(--mono); font-size: 9px;
+    color: var(--text2); margin-top: 4px; letter-spacing: 1px;
+  }
+
+  /* ── PERSON CARDS ── */
+  .persons-list {
+    display: flex; flex-direction: column;
+    max-height: 360px; overflow-y: auto;
+  }
+
+  .person-card {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    display: grid; grid-template-columns: 44px 1fr auto;
+    align-items: start; gap: 10px; transition: background .2s;
+  }
+
+  .person-card:last-child { border-bottom: none; }
+  .person-card:hover { background: var(--surface2); }
+
+  .person-avatar {
+    width: 44px; height: 44px;
+    background: var(--surface2); border-radius: 3px;
+    border: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--mono); font-size: 11px;
+    color: var(--text2); flex-shrink: 0;
+  }
+
+  .person-info { min-width: 0; }
+
+  .person-name {
+    font-family: var(--cond); font-size: 14px;
+    font-weight: 600; color: var(--text);
+  }
+
+  .person-meta {
+    font-family: var(--mono); font-size: 10px;
+    color: var(--text2); margin-top: 2px;
+    display: flex; gap: 8px; flex-wrap: wrap;
+  }
+
+  .threat-tag {
+    font-family: var(--mono); font-size: 10px;
+    font-weight: 700; margin-top: 4px;
+    padding: 2px 6px; border-radius: 2px;
+    display: inline-block; letter-spacing: 1px;
+  }
+
+  .threat-tag.throw   { color: var(--throw-col);   background: rgba(255,119,0,.12);  border: 1px solid var(--throw-col); }
+  .threat-tag.attack  { color: var(--attack-col);  background: rgba(255,17,68,.15);  border: 1px solid var(--attack-col); animation: pulse .6s ease-in-out infinite; }
+  .threat-tag.weapon  { color: var(--weapon-col);  background: rgba(255,0,51,.18);   border: 1px solid var(--weapon-col); animation: pulse .35s ease-in-out infinite; }
+  .threat-tag.erratic { color: var(--erratic-col); background: rgba(255,85,153,.12); border: 1px solid var(--erratic-col); }
+  .threat-tag.stare   { color: var(--stare-col);   background: rgba(179,102,255,.12);border: 1px solid var(--stare-col); }
+
+  /* Suspicious score bar */
+  .score-bar-wrap {
+    margin-top: 6px; height: 4px;
+    background: var(--surface2); border-radius: 2px; overflow: hidden;
+  }
+
+  .score-bar { height: 100%; border-radius: 2px; transition: width .4s, background .4s; }
+
+  .badge {
+    font-family: var(--mono); font-size: 9px; letter-spacing: 1px;
+    padding: 3px 7px; border-radius: 2px; border: 1px solid;
+    white-space: nowrap; flex-shrink: 0;
+  }
+
+  .badge-ok      { border-color: var(--ok);         color: var(--ok); }
+  .badge-watch   { border-color: var(--watch);      color: var(--watch);      background: rgba(255,179,0,.07); }
+  .badge-alert   { border-color: var(--alert);      color: var(--alert);      background: rgba(255,60,60,.1);  animation: pulse .8s ease-in-out infinite; }
+  .badge-throw   { border-color: var(--throw-col);  color: var(--throw-col);  background: rgba(255,119,0,.1);  animation: pulse .7s ease-in-out infinite; }
+  .badge-attack  { border-color: var(--attack-col); color: var(--attack-col); background: rgba(255,17,68,.15); animation: pulse .45s ease-in-out infinite; }
+  .badge-weapon  { border-color: var(--weapon-col); color: var(--weapon-col); background: rgba(255,0,51,.2);   animation: pulse .35s ease-in-out infinite; }
+  .badge-erratic { border-color: var(--erratic-col);color: var(--erratic-col);background: rgba(255,85,153,.12);animation: pulse .6s ease-in-out infinite; }
+  .badge-stare   { border-color: var(--stare-col);  color: var(--stare-col);  background: rgba(179,102,255,.12); }
+
+  /* ── EVENT LOG ── */
+  .event-log {
+    font-family: var(--mono); font-size: 10px; color: var(--text2);
+    max-height: 160px; overflow-y: auto;
+    padding: 8px 12px; display: flex; flex-direction: column; gap: 4px;
+  }
+
+  .log-entry {
+    display: flex; gap: 8px;
+    border-left: 2px solid var(--border);
+    padding-left: 8px; transition: border-color .3s;
+  }
+
+  .log-entry.warn    { border-color: var(--watch); }
+  .log-entry.danger  { border-color: var(--alert); color: var(--alert); }
+  .log-entry.throw   { border-color: var(--throw-col); color: var(--throw-col); }
+  .log-entry.attack  { border-color: var(--attack-col); color: var(--attack-col); font-weight: 700; }
+  .log-entry.weapon  { border-color: var(--weapon-col); color: var(--weapon-col); font-weight: 700; }
+  .log-entry.erratic { border-color: var(--erratic-col); color: var(--erratic-col); }
+  .log-entry.stare   { border-color: var(--stare-col); color: var(--stare-col); }
+  .log-ts { color: var(--text2); flex-shrink: 0; }
+
+  /* ── ALERT BANNER ── */
+  #alert-banner {
+    display: none;
+    position: fixed; top: 0; left: 0; right: 0;
+    color: #fff;
+    font-family: var(--cond); font-size: 20px; font-weight: 700;
+    letter-spacing: 3px; text-align: center;
+    padding: 10px; z-index: 1000;
+    animation: flashBanner .5s ease-in-out infinite alternate;
+  }
+
+  #alert-banner.loitering { background: rgba(255,60,60,.95); }
+  #alert-banner.throw     { background: rgba(255,119,0,.97); animation-duration: .35s; }
+  #alert-banner.attack    { background: rgba(200,0,40,1);    animation-duration: .25s; }
+  #alert-banner.weapon    { background: rgba(255,0,30,1);    animation-duration: .2s; text-shadow: 0 0 8px #fff; }
+  #alert-banner.erratic   { background: rgba(255,85,153,.97);animation-duration: .4s; }
+  #alert-banner.stare     { background: rgba(140,80,200,.95);animation-duration: .8s; }
+
+  @keyframes flashBanner { from{opacity:.75} to{opacity:1} }
+
+  /* ── CONFIG ── */
+  .config-section {
+    padding: 12px; display: flex; flex-direction: column; gap: 8px;
+    font-family: var(--mono); font-size: 11px;
+  }
+
+  .config-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .config-row label { color: var(--text2); }
+  .slider-row { flex-direction: column; align-items: flex-start; gap: 4px; }
+
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+
+  .no-persons {
+    padding: 28px; text-align: center;
+    font-family: var(--mono); font-size: 11px; color: var(--text2);
+  }
+
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  @media (max-width: 900px) {
+    .main { grid-template-columns: 1fr; height: auto; }
+    .side-panel { max-height: none; }
+    .stats-grid { grid-template-columns: 1fr 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<div id="alert-banner"></div>
+
+<header>
+  <div class="logo">VIGIL<span>AI THREAT DETECTION SYSTEM v3.0 — POLICE YARD</span></div>
+  <div class="status-pill">
+    <div class="status-dot" id="status-dot"></div>
+    <span id="status-text">OFFLINE</span>
+  </div>
+</header>
+
+<div class="conn-bar">
+  <label>BACKEND URL:</label>
+  <input type="text" id="backend-url" value="http://localhost:5050" placeholder="http://your-server:5050">
+  <button class="btn btn-primary" onclick="testBackend()">CONNECT</button>
+  <button class="btn btn-ok"     id="start-btn" onclick="startCamera()" disabled>START CAM</button>
+  <button class="btn btn-danger" id="stop-btn"  onclick="stopCamera()"  disabled>STOP</button>
+  <button class="btn" style="border-color:var(--text2);color:var(--text2)" onclick="resetTracks()">RESET</button>
+  <div class="fps-display">FPS: <span id="fps-counter">0</span></div>
+</div>
+
+<div class="main">
+  <!-- Camera -->
+  <div class="cam-panel">
+    <div class="cam-viewport" id="cam-viewport">
+      <video id="video" autoplay muted playsinline></video>
+      <canvas id="hidden-canvas" style="display:none"></canvas>
+      <canvas id="overlay-canvas"></canvas>
+
+      <div class="cam-hud" id="cam-hud" style="display:none">
+        <div class="hud-chip">CAM <span>LIVE</span></div>
+        <div class="hud-chip">FRAME <span id="hud-frame-no">0</span></div>
+        <div class="hud-chip">PERSONS <span id="hud-person-count">0</span></div>
+        <div class="hud-chip">ALERTS <span id="hud-alert-count" style="color:var(--alert)">0</span></div>
+        <div class="hud-chip" id="hud-weapon-chip"  style="display:none">WEAPON <span id="hud-weapon-count"  style="color:var(--weapon-col)">0</span></div>
+        <div class="hud-chip" id="hud-attack-chip"  style="display:none">ATTACK <span id="hud-attack-count"  style="color:var(--attack-col)">0</span></div>
+        <div class="hud-chip" id="hud-throw-chip"   style="display:none">THROW  <span id="hud-throw-count"   style="color:var(--throw-col)">0</span></div>
+        <div class="hud-chip" id="hud-erratic-chip" style="display:none">ERRATIC <span id="hud-erratic-count" style="color:var(--erratic-col)">0</span></div>
+        <div class="hud-chip" id="hud-stare-chip"   style="display:none">STARE   <span id="hud-stare-count"   style="color:var(--stare-col)">0</span></div>
+      </div>
+
+      <div class="cam-placeholder" id="cam-placeholder">
+        <svg width="64" height="64" fill="none" viewBox="0 0 64 64">
+          <rect x="2" y="14" width="60" height="42" rx="6" stroke="#6a8aaa" stroke-width="2"/>
+          <circle cx="32" cy="35" r="10" stroke="#6a8aaa" stroke-width="2"/>
+          <circle cx="32" cy="35" r="4" fill="#6a8aaa"/>
+          <rect x="22" y="6" width="20" height="10" rx="3" stroke="#6a8aaa" stroke-width="2"/>
+        </svg>
+        CAMERA NOT STARTED
+      </div>
+    </div>
+
+    <div class="cam-controls">
+      <select id="cam-select" class="btn" style="border-color:var(--border);color:var(--text2);font-family:var(--mono);font-size:11px">
+        <option value="">Default camera</option>
+      </select>
+      <label style="font-family:var(--mono);font-size:11px;color:var(--text2);display:flex;align-items:center;gap:6px">
+        <input type="checkbox" id="show-trails" checked> Trails
+      </label>
+      <label style="font-family:var(--mono);font-size:11px;color:var(--text2);display:flex;align-items:center;gap:6px">
+        <input type="checkbox" id="show-skeleton" checked> Skeleton
+      </label>
+      <label style="font-family:var(--mono);font-size:11px;color:var(--text2);display:flex;align-items:center;gap:6px">
+        <input type="checkbox" id="audio-alert"> Audio alarm
+      </label>
+    </div>
+  </div>
+
+  <!-- Side panel -->
+  <div class="side-panel">
+
+    <!-- Stats -->
+    <div class="panel-section">
+      <div class="panel-title">LIVE STATS</div>
+      <div class="stats-grid">
+        <div class="stat-cell">
+          <div class="stat-val" id="stat-total" style="color:var(--accent)">0</div>
+          <div class="stat-label">PERSONS</div>
+        </div>
+        <div class="stat-cell">
+          <div class="stat-val" id="stat-watch" style="color:var(--watch)">0</div>
+          <div class="stat-label">WATCH</div>
+        </div>
+        <div class="stat-cell">
+          <div class="stat-val" id="stat-stare" style="color:var(--stare-col)">0</div>
+          <div class="stat-label">STARE</div>
+        </div>
+        <div class="stat-cell">
+          <div class="stat-val" id="stat-erratic" style="color:var(--erratic-col)">0</div>
+          <div class="stat-label">ERRATIC</div>
+        </div>
+        <div class="stat-cell">
+          <div class="stat-val" id="stat-throw" style="color:var(--throw-col)">0</div>
+          <div class="stat-label">THROW</div>
+        </div>
+        <div class="stat-cell">
+          <div class="stat-val" id="stat-attack" style="color:var(--attack-col)">0</div>
+          <div class="stat-label">ATTACK</div>
+        </div>
+        <div class="stat-cell" style="grid-column:1/-1;background:rgba(255,0,51,.05)">
+          <div class="stat-val" id="stat-weapon" style="color:var(--weapon-col)">0</div>
+          <div class="stat-label">⚠ WEAPON DETECTED</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Persons -->
+    <div class="panel-section" style="flex:1;display:flex;flex-direction:column;min-height:0">
+      <div class="panel-title" style="display:flex;align-items:center;justify-content:space-between">
+        <span>DETECTED PERSONS</span>
+        <span id="persons-count-badge" style="font-size:10px;color:var(--accent)"></span>
+      </div>
+      <div class="persons-list" id="persons-list">
+        <div class="no-persons">No detections yet.<br>Connect backend and start camera.</div>
+      </div>
+    </div>
+
+    <!-- Event Log -->
+    <div class="panel-section">
+      <div class="panel-title">EVENT LOG</div>
+      <div class="event-log" id="event-log">
+        <div class="log-entry"><span class="log-ts" id="init-ts"></span><span>System initialized</span></div>
+      </div>
+    </div>
+
+    <!-- Config -->
+    <div class="panel-section">
+      <div class="panel-title">SETTINGS</div>
+      <div class="config-section">
+        <div class="config-row slider-row">
+          <label>PROCESS EVERY N FRAMES: <span id="skip-val">2</span></label>
+          <input type="range" id="frame-skip" min="1" max="10" value="2"
+                 oninput="document.getElementById('skip-val').textContent=this.value">
+        </div>
+        <div class="config-row slider-row">
+          <label>JPEG QUALITY: <span id="quality-val">60</span></label>
+          <input type="range" id="jpeg-quality" min="20" max="90" value="60"
+                 oninput="document.getElementById('quality-val').textContent=this.value">
+        </div>
+        <div class="config-row">
+          <label>LOITER THRESHOLD</label>
+          <select id="alert-thresh" style="background:var(--bg);border:1px solid var(--border);color:var(--text);font-family:var(--mono);font-size:11px;padding:4px 8px;border-radius:3px">
+            <option value="65">Strict (65%)</option>
+            <option value="50">Medium (50%)</option>
+            <option value="35">Sensitive (35%)</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+// ── STATE ──────────────────────────────────────────────────────────────────
+let stream = null, processing = false, frameCount = 0;
+let backendConnected = false;
+let fpsTimestamps = [];
+let prevAlertIds   = new Set();
+let prevThrowIds   = new Set();
+let prevAttackIds  = new Set();
+let prevWeaponIds  = new Set();
+let prevErraticIds = new Set();
+let prevStareIds   = new Set();
+let audioCtx = null;
+
+const video        = document.getElementById('video');
+const hiddenCanvas = document.getElementById('hidden-canvas');
+const overlayCanvas= document.getElementById('overlay-canvas');
+const ctx          = overlayCanvas.getContext('2d');
+const hud          = document.getElementById('cam-hud');
+const placeholder  = document.getElementById('cam-placeholder');
+
+document.getElementById('init-ts').textContent = new Date().toLocaleTimeString();
+
+// ── BACKEND ────────────────────────────────────────────────────────────────
+function backendUrl() {
+  return document.getElementById('backend-url').value.trim().replace(/\/$/,'');
+}
+
+// Persist + auto-load the backend URL.
+// Priority: ?backend=<url> URL param  →  localStorage  →  default (localhost)
+(function initBackendUrl() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = params.get('backend');
+    if (fromUrl) {
+      document.getElementById('backend-url').value = fromUrl;
+      localStorage.setItem('vigilai_backend', fromUrl);
+    } else {
+      const saved = localStorage.getItem('vigilai_backend');
+      if (saved) document.getElementById('backend-url').value = saved;
+    }
+  } catch(e) {}
+})();
+
+document.getElementById('backend-url').addEventListener('change', e => {
+  try { localStorage.setItem('vigilai_backend', e.target.value.trim()); } catch(_){}
+});
+
+function _isMixedContent(target) {
+  return location.protocol === 'https:' &&
+         target.startsWith('http://') &&
+         !target.startsWith('http://localhost') &&
+         !target.startsWith('http://127.');
+}
+
+async function testBackend() {
+  const url = backendUrl();
+  if (_isMixedContent(url)) {
+    setStatus('off', 'BACKEND BLOCKED (HTTP)');
+    log('warn', 'This page is HTTPS but the backend URL is HTTP — the browser will block the request. Use an HTTPS backend (ngrok or a deployed server).');
+    return;
+  }
+  try {
+    const r = await fetch(url + '/status', { signal: AbortSignal.timeout(4000) });
+    const d = await r.json();
+    backendConnected = true;
+    const wm = d.weapon_model && d.weapon_model !== 'none' ? ` + ${d.weapon_model}` : '';
+    setStatus('live', `ONLINE — ${d.model}${wm}`);
+    log('info', `Connected: ${d.model}${wm}`);
+    document.getElementById('start-btn').disabled = false;
+  } catch(e) {
+    backendConnected = false;
+    setStatus('off', 'BACKEND UNREACHABLE');
+    log('warn', 'Backend connection failed: ' + e.message);
+  }
+}
+
+async function resetTracks() {
+  try {
+    await fetch(backendUrl() + '/reset', { method: 'POST' });
+    log('info', 'Tracks reset');
+  } catch(e) {}
+}
+
+// ── CAMERA ────────────────────────────────────────────────────────────────
+async function startCamera() {
+  if (!backendConnected) { alert('Connect to backend first'); return; }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment', width: {ideal:1280}, height: {ideal:720} }
+    });
+    video.srcObject = stream;
+    await video.play();
+    hud.style.display = 'flex';
+    placeholder.style.display = 'none';
+    document.getElementById('start-btn').disabled = true;
+    document.getElementById('stop-btn').disabled  = false;
+    log('info', 'Camera started');
+    requestAnimationFrame(processLoop);
+  } catch(e) {
+    alert('Camera access denied: ' + e.message);
+  }
+}
+
+function stopCamera() {
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  hud.style.display = 'none';
+  placeholder.style.display = 'flex';
+  document.getElementById('start-btn').disabled = false;
+  document.getElementById('stop-btn').disabled  = true;
+  ctx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+  hideBanner();
+  log('info', 'Camera stopped');
+}
+
+// ── PROCESSING LOOP ────────────────────────────────────────────────────────
+async function processLoop() {
+  if (!stream) return;
+  frameCount++;
+
+  const skip = parseInt(document.getElementById('frame-skip').value);
+  if (frameCount % skip === 0 && !processing) {
+    processing = true;
+    try { await sendFrame(); } catch(e) { console.error(e); }
+    processing = false;
+  }
+
+  const now = performance.now();
+  fpsTimestamps.push(now);
+  fpsTimestamps = fpsTimestamps.filter(t => now - t < 1000);
+  document.getElementById('fps-counter').textContent = fpsTimestamps.length;
+  requestAnimationFrame(processLoop);
+}
+
+async function sendFrame() {
+  const w = video.videoWidth, h = video.videoHeight;
+  if (!w || !h) return;
+
+  hiddenCanvas.width  = w; hiddenCanvas.height  = h;
+  overlayCanvas.width = w; overlayCanvas.height = h;
+
+  const hCtx = hiddenCanvas.getContext('2d');
+  hCtx.drawImage(video, 0, 0, w, h);
+
+  const quality = parseInt(document.getElementById('jpeg-quality').value) / 100;
+  const frame   = hiddenCanvas.toDataURL('image/jpeg', quality);
+
+  const response = await fetch(backendUrl() + '/detect', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ frame }),
+    signal: AbortSignal.timeout(8000)
+  });
+
+  const data = await response.json();
+  if (data.error) return;
+  renderResult(data, w, h);
+}
+
+// ── SKELETON DRAWING ───────────────────────────────────────────────────────
+const SKELETON_LINKS = [
+  ['ls','rs'], ['ls','le'], ['le','lw'],
+  ['rs','re'], ['re','rw'],
+  ['ls','lh'], ['rs','rh'], ['lh','rh'],
+];
+
+function drawSkeleton(kp, colorHex) {
+  if (!kp) return;
+  ctx.save();
+  SKELETON_LINKS.forEach(([a, b]) => {
+    if (kp[a] && kp[b] && kp[a][2] > 0.35 && kp[b][2] > 0.35) {
+      ctx.beginPath();
+      ctx.moveTo(kp[a][0], kp[a][1]);
+      ctx.lineTo(kp[b][0], kp[b][1]);
+      ctx.strokeStyle = colorHex + 'bb';
+      ctx.lineWidth   = 1.8;
+      ctx.stroke();
+    }
+  });
+  // Highlight wrists (key joints for throw / attack)
+  ['lw','rw','ls','rs'].forEach(key => {
+    if (kp[key] && kp[key][2] > 0.35) {
+      ctx.beginPath();
+      ctx.arc(kp[key][0], kp[key][1],
+              key.startsWith('l') || key.startsWith('r') && key[1]==='w' ? 5 : 3,
+              0, Math.PI * 2);
+      ctx.fillStyle   = colorHex;
+      ctx.shadowColor = colorHex;
+      ctx.shadowBlur  = key.endsWith('w') ? 8 : 3;
+      ctx.fill();
+    }
+  });
+  ctx.restore();
+}
+
+// ── RENDER RESULT ──────────────────────────────────────────────────────────
+function renderResult(data, w, h) {
+  ctx.clearRect(0, 0, w, h);
+
+  const showTrails   = document.getElementById('show-trails').checked;
+  const showSkeleton = document.getElementById('show-skeleton').checked;
+  const alertThresh  = parseInt(document.getElementById('alert-thresh').value);
+
+  // HUD
+  document.getElementById('hud-frame-no').textContent     = data.frame_id;
+  document.getElementById('hud-person-count').textContent = data.total;
+  document.getElementById('hud-alert-count').textContent  = data.alerts;
+
+  const setChip = (chipId, countId, value, color) => {
+    const chip = document.getElementById(chipId);
+    chip.style.display = value > 0 ? 'block' : 'none';
+    document.getElementById(countId).textContent = value;
+  };
+  setChip('hud-weapon-chip',  'hud-weapon-count',  data.weapons  || 0);
+  setChip('hud-attack-chip',  'hud-attack-count',  data.attacks  || 0);
+  setChip('hud-throw-chip',   'hud-throw-count',   data.throws   || 0);
+  setChip('hud-erratic-chip', 'hud-erratic-count', data.erratics || 0);
+  setChip('hud-stare-chip',   'hud-stare-count',   data.stares   || 0);
+
+  // Stats
+  document.getElementById('stat-total').textContent   = data.total;
+  document.getElementById('stat-watch').textContent   = data.watches;
+  document.getElementById('stat-stare').textContent   = data.stares   || 0;
+  document.getElementById('stat-erratic').textContent = data.erratics || 0;
+  document.getElementById('stat-throw').textContent   = data.throws;
+  document.getElementById('stat-attack').textContent  = data.attacks;
+  document.getElementById('stat-weapon').textContent  = data.weapons  || 0;
+
+  const persons = data.persons || [];
+
+  const THREAT_COLORS = {
+    weapon:       '#ff0033',
+    attack:       '#ff1144',
+    throw:        '#ff7700',
+    erratic:      '#ff5599',
+    camera_stare: '#b366ff',
+  };
+  const THREAT_ICONS = {
+    weapon: '🔪', attack: '🔫', throw: '🎯',
+    erratic: '⚡', camera_stare: '👁',
+  };
+
+  persons.forEach(p => {
+    const [x1,y1,x2,y2] = p.bbox;
+    const score  = p.suspicious_score;
+    const threat = p.threat_type;
+
+    // Determine display color
+    let colorHex;
+    if (THREAT_COLORS[threat]) {
+      colorHex = THREAT_COLORS[threat];
+    } else {
+      const level = score >= alertThresh ? 'alert' :
+                    score >= alertThresh * 0.6 ? 'watch' : 'normal';
+      colorHex = { normal:'#00e599', watch:'#ffb300', alert:'#ff3c3c' }[level];
+    }
+
+    const critical = (threat === 'weapon' || threat === 'attack');
+    const elevated = critical || threat === 'throw' || threat === 'erratic';
+
+    // Bounding box
+    ctx.save();
+    ctx.strokeStyle = colorHex;
+    ctx.lineWidth   = critical ? 3 : (threat === 'throw') ? 2.5 : 1.5;
+    if (elevated) { ctx.shadowColor = colorHex; ctx.shadowBlur = 14; }
+    ctx.strokeRect(x1, y1, x2-x1, y2-y1);
+    ctx.restore();
+
+    // Score bar
+    const barW = (x2-x1) * (score / 100);
+    ctx.fillStyle = colorHex + '44';
+    ctx.fillRect(x1, y2-4, x2-x1, 4);
+    ctx.fillStyle = colorHex;
+    ctx.fillRect(x1, y2-4, barW, 4);
+
+    // Label
+    const tagMap = {
+      weapon:       `⚠ ${(p.weapon_label || 'WEAPON')}`,
+      attack:       '⚠ ATTACK',
+      throw:        '⚠ THROW',
+      erratic:      'ERRATIC',
+      camera_stare: 'STARE',
+      loitering:    'LOITER',
+    };
+    const threatTag = tagMap[threat] || '';
+    const label = `ID:${p.id}  ${score}%  ${p.loiter_seconds}s  ${threatTag}`.trim();
+    ctx.font = 'bold 11px "Share Tech Mono", monospace';
+    const tw = ctx.measureText(label).width + 10;
+    ctx.fillStyle = 'rgba(8,12,16,0.85)';
+    ctx.fillRect(x1, y1-18, tw, 18);
+    ctx.fillStyle = colorHex;
+    ctx.fillText(label, x1+5, y1-5);
+
+    // Threat icon
+    const icon = THREAT_ICONS[threat] || (score >= alertThresh ? '⚠' : null);
+    if (icon) {
+      ctx.save();
+      ctx.font = 'bold 16px sans-serif';
+      ctx.fillStyle = colorHex; ctx.shadowColor = colorHex; ctx.shadowBlur = 10;
+      ctx.fillText(icon, x2-22, y1+16);
+      ctx.restore();
+    }
+
+    // Weapon boxes
+    if (p.weapons && p.weapons.length) {
+      p.weapons.forEach(w => {
+        const [wx1, wy1, wx2, wy2] = w.bbox;
+        ctx.save();
+        ctx.strokeStyle = '#ff0033';
+        ctx.lineWidth   = 2.5;
+        ctx.shadowColor = '#ff0033'; ctx.shadowBlur = 12;
+        ctx.strokeRect(wx1, wy1, wx2-wx1, wy2-wy1);
+        ctx.fillStyle = 'rgba(0,0,0,0.85)';
+        ctx.font = 'bold 10px "Share Tech Mono", monospace';
+        const wlabel = w.name.toUpperCase();
+        const wlw = ctx.measureText(wlabel).width + 8;
+        ctx.fillRect(wx1, wy1-14, wlw, 14);
+        ctx.fillStyle = '#ff0033';
+        ctx.fillText(wlabel, wx1+4, wy1-3);
+        ctx.restore();
+      });
+    }
+
+    // Skeleton
+    if (showSkeleton && p.keypoints) drawSkeleton(p.keypoints, colorHex);
+  });
+
+  // Free-floating weapons (not linked to a person)
+  if (data.free_weapons && data.free_weapons.length) {
+    data.free_weapons.forEach(w => {
+      const [wx1, wy1, wx2, wy2] = w.bbox;
+      ctx.save();
+      ctx.setLineDash([6, 4]);
+      ctx.strokeStyle = '#ff0033';
+      ctx.lineWidth = 2;
+      ctx.shadowColor = '#ff0033'; ctx.shadowBlur = 10;
+      ctx.strokeRect(wx1, wy1, wx2-wx1, wy2-wy1);
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(0,0,0,0.85)';
+      ctx.font = 'bold 10px "Share Tech Mono", monospace';
+      const lbl = w.name.toUpperCase() + '?';
+      ctx.fillRect(wx1, wy1-14, ctx.measureText(lbl).width + 8, 14);
+      ctx.fillStyle = '#ff0033';
+      ctx.fillText(lbl, wx1+4, wy1-3);
+      ctx.restore();
+    });
+  }
+
+  // ── Status dot + banner (priority chain) ──────────────────────────────────
+  const hasWeapon  = (data.weapons  || 0) > 0 || (data.free_weapons || []).length > 0;
+  const hasAttack  = (data.attacks  || 0) > 0;
+  const hasThrow   = (data.throws   || 0) > 0;
+  const hasErratic = (data.erratics || 0) > 0;
+  const hasStare   = (data.stares   || 0) > 0;
+
+  if (hasWeapon) {
+    setStatus('attack', 'WEAPON DETECTED');
+    showBanner('weapon', '🚨  WEAPON DETECTED IN YARD — OFFICERS RESPOND IMMEDIATELY');
+  } else if (hasAttack) {
+    setStatus('attack', 'ARMED THREAT DETECTED');
+    showBanner('attack', '🚨  ATTACK STANCE DETECTED — OFFICERS RESPOND IMMEDIATELY');
+  } else if (hasThrow) {
+    setStatus('danger', 'THROW DETECTED');
+    showBanner('throw', '⚠  THROWING MOTION DETECTED — TAKE COVER');
+  } else if (hasErratic) {
+    setStatus('danger', 'ERRATIC MOVEMENT');
+    showBanner('erratic', '⚡  ERRATIC RUNNING DETECTED — VERIFY ON CAMERA');
+  } else if (data.alerts > 0) {
+    setStatus('danger', 'ALERT — LOITERING');
+    showBanner('loitering', '⚠  SUSPICIOUS LOITERING DETECTED — PLEASE RESPOND');
+  } else if (hasStare) {
+    setStatus('warn', 'CAMERA STARE');
+    showBanner('stare', '👁  PERSON STARING AT CAMERA — MONITOR CLOSELY');
+  } else if (data.watches > 0) {
+    setStatus('warn', 'WATCHING');
+    hideBanner();
+  } else {
+    setStatus('live', 'MONITORING');
+    hideBanner();
+  }
+
+  // ── Log new events ─────────────────────────────────────────────────────────
+  const filterIds = type =>
+    new Set(persons.filter(p => p.threat_type === type).map(p => p.id));
+
+  const nowWeapon  = filterIds('weapon');
+  const nowAttack  = filterIds('attack');
+  const nowThrow   = filterIds('throw');
+  const nowErratic = filterIds('erratic');
+  const nowStare   = filterIds('camera_stare');
+  const nowAlert   = new Set(persons.filter(p =>
+    p.suspicious_score >= alertThresh && p.threat_type === 'loitering').map(p => p.id));
+
+  nowWeapon.forEach(id => {
+    if (!prevWeaponIds.has(id)) {
+      const p = persons.find(p => p.id === id);
+      const wn = (p && p.weapon_label) || (p && p.weapons[0] && p.weapons[0].name.toUpperCase()) || 'WEAPON';
+      log('weapon', `🚨 WEAPON DETECTED — ID:${id} carrying ${wn}`);
+    }
+  });
+  nowAttack.forEach(id => {
+    if (!prevAttackIds.has(id))
+      log('attack', `🔫 ATTACK STANCE — ID:${id} advancing with arms raised toward station`);
+  });
+  nowThrow.forEach(id => {
+    if (!prevThrowIds.has(id))
+      log('throw', `🎯 THROW DETECTED — ID:${id} rapid arm motion detected`);
+  });
+  nowErratic.forEach(id => {
+    if (!prevErraticIds.has(id))
+      log('erratic', `⚡ ERRATIC MOVEMENT — ID:${id} running with no clear pattern`);
+  });
+  nowStare.forEach(id => {
+    if (!prevStareIds.has(id))
+      log('stare', `👁 CAMERA STARE — ID:${id} fixated on camera`);
+  });
+  nowAlert.forEach(id => {
+    if (!prevAlertIds.has(id)) {
+      const p = persons.find(p => p.id === id);
+      log('danger', `LOITERING ALERT — ID:${id}  ${p ? p.loiter_seconds : '?'}s — score ${p ? p.suspicious_score : '?'}%`);
+    }
+  });
+
+  // Pick the most severe new event for the alarm
+  const newWeapon  = [...nowWeapon].some(id => !prevWeaponIds.has(id));
+  const newAttack  = [...nowAttack].some(id => !prevAttackIds.has(id));
+  const newThrow   = [...nowThrow].some(id => !prevThrowIds.has(id));
+  const newErratic = [...nowErratic].some(id => !prevErraticIds.has(id));
+  const newStare   = [...nowStare].some(id => !prevStareIds.has(id));
+  const newLoiter  = [...nowAlert].some(id => !prevAlertIds.has(id));
+
+  if (newWeapon)        playAlarm('weapon');
+  else if (newAttack)   playAlarm('attack');
+  else if (newThrow)    playAlarm('throw');
+  else if (newErratic)  playAlarm('erratic');
+  else if (newLoiter)   playAlarm('loiter');
+  else if (newStare)    playAlarm('stare');
+
+  prevWeaponIds  = nowWeapon;
+  prevAttackIds  = nowAttack;
+  prevThrowIds   = nowThrow;
+  prevErraticIds = nowErratic;
+  prevStareIds   = nowStare;
+  prevAlertIds   = nowAlert;
+
+  updatePersonsList(persons, alertThresh);
+}
+
+// ── BANNER HELPERS ─────────────────────────────────────────────────────────
+function showBanner(type, msg) {
+  const el = document.getElementById('alert-banner');
+  el.textContent  = msg;
+  el.className    = type;
+  el.style.display = 'block';
+}
+
+function hideBanner() {
+  document.getElementById('alert-banner').style.display = 'none';
+}
+
+// ── PERSONS LIST ───────────────────────────────────────────────────────────
+function updatePersonsList(persons, alertThresh) {
+  const list = document.getElementById('persons-list');
+  document.getElementById('persons-count-badge').textContent =
+    persons.length ? `${persons.length} DETECTED` : '';
+
+  if (!persons.length) {
+    list.innerHTML = '<div class="no-persons">No persons detected</div>';
+    return;
+  }
+
+  // Priority: weapon > attack > throw > erratic > loitering > stare > watch > normal
+  const priority = p => ({
+    weapon:6, attack:5, throw:4, erratic:3, loitering:2, camera_stare:1,
+  }[p.threat_type] || (p.alert_level === 'alert' ? 2 :
+                       p.alert_level === 'watch' ? 1 : 0));
+  persons.sort((a,b) => priority(b) - priority(a) || b.suspicious_score - a.suspicious_score);
+
+  list.innerHTML = persons.map(p => {
+    let badgeClass, badgeText, barColor, threatHtml = '';
+
+    if (p.threat_type === 'weapon') {
+      const wn = (p.weapon_label || (p.weapons[0] && p.weapons[0].name.toUpperCase()) || 'WEAPON');
+      badgeClass = 'badge-weapon'; badgeText = wn;
+      barColor   = 'var(--weapon-col)';
+      threatHtml = `<div class="threat-tag weapon">🚨 ${wn} DETECTED IN HAND</div>`;
+    } else if (p.threat_type === 'attack') {
+      badgeClass = 'badge-attack'; badgeText = 'ATTACK';
+      barColor   = 'var(--attack-col)';
+      threatHtml = `<div class="threat-tag attack">⚠ ATTACK STANCE — ARMED THREAT</div>`;
+    } else if (p.threat_type === 'throw') {
+      badgeClass = 'badge-throw';  badgeText = 'THROW';
+      barColor   = 'var(--throw-col)';
+      threatHtml = `<div class="threat-tag throw">🎯 THROWING MOTION DETECTED</div>`;
+    } else if (p.threat_type === 'erratic') {
+      badgeClass = 'badge-erratic'; badgeText = 'ERRATIC';
+      barColor   = 'var(--erratic-col)';
+      threatHtml = `<div class="threat-tag erratic">⚡ ERRATIC RUNNING — UNPREDICTABLE PATH</div>`;
+    } else if (p.threat_type === 'camera_stare') {
+      badgeClass = 'badge-stare'; badgeText = 'STARE';
+      barColor   = 'var(--stare-col)';
+      threatHtml = `<div class="threat-tag stare">👁 STARING AT CAMERA</div>`;
+    } else {
+      const level = p.suspicious_score >= alertThresh ? 'alert' :
+                    p.suspicious_score >= alertThresh * 0.6 ? 'watch' : 'normal';
+      badgeClass = { normal:'badge-ok', watch:'badge-watch', alert:'badge-alert' }[level];
+      badgeText  = { normal:'NORMAL',   watch:'WATCH',       alert:'LOITERING' }[level];
+      barColor   = { normal:'var(--ok)', watch:'var(--watch)', alert:'var(--alert)' }[level];
+    }
+
+    return `
+    <div class="person-card">
+      <div class="person-avatar" style="border-color:${barColor};color:${barColor}">P${p.id}</div>
+      <div class="person-info">
+        <div class="person-name">PERSON ID: ${p.id}</div>
+        <div class="person-meta">
+          <span>CONF: ${p.confidence}%</span>
+          <span>DWELL: ${p.loiter_seconds}s</span>
+          <span>DISP: ${p.displacement}px</span>
+        </div>
+        ${threatHtml}
+        <div class="score-bar-wrap">
+          <div class="score-bar" style="width:${p.suspicious_score}%;background:${barColor}"></div>
+        </div>
+        <div style="font-family:var(--mono);font-size:9px;color:var(--text2);margin-top:3px">
+          THREAT SCORE: ${p.suspicious_score}%
+        </div>
+      </div>
+      <div class="badge ${badgeClass}">${badgeText}</div>
+    </div>`;
+  }).join('');
+}
+
+// ── UTILS ──────────────────────────────────────────────────────────────────
+function setStatus(mode, text) {
+  const dot = document.getElementById('status-dot');
+  const txt = document.getElementById('status-text');
+  dot.className = 'status-dot ' +
+    ({ live:'live', warn:'warn', danger:'danger', attack:'attack', off:'' }[mode] || '');
+  txt.textContent = text;
+}
+
+function log(type, msg) {
+  const el = document.getElementById('event-log');
+  const entry = document.createElement('div');
+  const knownTypes = ['warn','danger','throw','attack','weapon','erratic','stare'];
+  const cls = knownTypes.includes(type) ? ' ' + type : '';
+  entry.className = 'log-entry' + cls;
+  entry.innerHTML = `<span class="log-ts">${new Date().toLocaleTimeString()}</span><span>${msg}</span>`;
+  el.prepend(entry);
+  while (el.children.length > 60) el.removeChild(el.lastChild);
+}
+
+function playAlarm(type = 'loiter') {
+  if (!document.getElementById('audio-alert').checked) return;
+  try {
+    if (!audioCtx) audioCtx = new AudioContext();
+    const osc  = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    const t0 = audioCtx.currentTime;
+
+    if (type === 'weapon') {
+      // Highest urgency: siren-like sweep
+      osc.frequency.setValueAtTime(1500, t0);
+      osc.frequency.linearRampToValueAtTime(800,  t0 + 0.15);
+      osc.frequency.linearRampToValueAtTime(1500, t0 + 0.3);
+      osc.frequency.linearRampToValueAtTime(800,  t0 + 0.45);
+      gain.gain.setValueAtTime(0.6, t0);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.7);
+      osc.start(); osc.stop(t0 + 0.75);
+    } else if (type === 'attack') {
+      osc.frequency.setValueAtTime(1200, t0);
+      osc.frequency.setValueAtTime(900,  t0 + 0.1);
+      osc.frequency.setValueAtTime(1200, t0 + 0.2);
+      gain.gain.setValueAtTime(0.5, t0);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.55);
+      osc.start(); osc.stop(t0 + 0.6);
+    } else if (type === 'throw') {
+      osc.frequency.setValueAtTime(1000, t0);
+      osc.frequency.setValueAtTime(700,  t0 + 0.2);
+      gain.gain.setValueAtTime(0.4, t0);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.55);
+      osc.start(); osc.stop(t0 + 0.6);
+    } else if (type === 'erratic') {
+      osc.frequency.setValueAtTime(900, t0);
+      osc.frequency.setValueAtTime(1100, t0 + 0.1);
+      osc.frequency.setValueAtTime(900, t0 + 0.2);
+      gain.gain.setValueAtTime(0.35, t0);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.45);
+      osc.start(); osc.stop(t0 + 0.5);
+    } else if (type === 'stare') {
+      osc.frequency.setValueAtTime(550, t0);
+      gain.gain.setValueAtTime(0.25, t0);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.4);
+      osc.start(); osc.stop(t0 + 0.45);
+    } else {
+      osc.frequency.setValueAtTime(880, t0);
+      osc.frequency.setValueAtTime(660, t0 + 0.15);
+      gain.gain.setValueAtTime(0.3, t0);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.5);
+      osc.start(); osc.stop(t0 + 0.55);
+    }
+  } catch(e) {}
+}
+
+// Populate camera list
+navigator.mediaDevices?.enumerateDevices().then(devs => {
+  const sel = document.getElementById('cam-select');
+  devs.filter(d => d.kind === 'videoinput').forEach((d, i) => {
+    const opt = document.createElement('option');
+    opt.value = d.deviceId;
+    opt.textContent = d.label || `Camera ${i+1}`;
+    sel.appendChild(opt);
+  });
+});
+
+testBackend();
+</script>
+</body>
+</html>

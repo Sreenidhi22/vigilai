@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: vigilai-backend
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn wsgi:app --workers 1 --timeout 180 --bind 0.0.0.0:$PORT
+    healthCheckPath: /status
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11"
